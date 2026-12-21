@@ -1,0 +1,47 @@
+name: Refresh weather forecasts
+
+on:
+  schedule:
+    - cron: "13 11 * * *"   # 5:13 AM Central (11:13 UTC) every day
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: forecast
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip after the trip ends
+        id: gate
+        run: |
+          if [ "$(TZ=America/Chicago date +%Y%m%d)" -gt 20270102 ]; then
+            echo "Trip is over; nothing to do."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+
+      - name: Update forecasts from the National Weather Service
+        if: steps.gate.outputs.run == 'true'
+        run: python3 scripts/update_forecast.py mighty5.html
+
+      - name: Commit and push if anything changed
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          if git diff --quiet -- mighty5.html; then
+            echo "No forecast changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add mighty5.html
+          git commit -m "mighty5: refresh weather forecasts (NWS)"
+          git push origin HEAD:main
